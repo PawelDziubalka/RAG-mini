@@ -1,0 +1,7 @@
+__pycache__/
+.pytest_cache/
+.cache/
+eval/results/
+.venv/
+.idea/
+.vscode/
