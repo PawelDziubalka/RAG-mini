@@ -107,6 +107,36 @@ Answers:
 The judge is the same local model, asked for a JSON verdict. Per-question details (answer,
 cited chunks, judge's reason, time) go to `eval/results/latest.json`.
 
+### Results
+
+First run on 2026-11-29: `qwen3.5:9b` for answers and judging, `nomic-embed-text` for embeddings,
+Ollama on Windows with an RTX 4090.
+
+Retrieval (22 answerable questions):
+
+| Mode | recall@1 | recall@3 | recall@5 | hit@1 | hit@3 | hit@5 | MRR |
+|---|---|---|---|---|---|---|---|
+| bm25 | 0.77 | 0.98 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 |
+| vector | 0.73 | 1.00 | 1.00 | 0.95 | 1.00 | 1.00 | 0.97 |
+| hybrid | 0.73 | 1.00 | 1.00 | 0.95 | 1.00 | 1.00 | 0.98 |
+
+Answers (hybrid, k=5): answered 1.00, citations verified 1.00, faithful (judge) 1.00,
+correct (judge) 1.00, unanswerable questions refused 1.00 (6 of 6). No answer cited a source it
+was not given, and no answer had a sentence without a citation. A full run of 28 questions,
+judge calls included, took about 40 seconds (0.3 to 1.9 s per question).
+
+What these numbers say:
+
+- **The golden set is saturated.** With every metric at or near 1.0 it can no longer tell a
+  better pipeline from a worse one. The next step is harder questions: paraphrases that share
+  no words with the documents, questions that need two documents, and unanswerable questions
+  that sit very close to something the documents do cover.
+- **Hybrid search does not beat BM25 here.** The questions reuse the documents' vocabulary, so
+  keyword search alone ranks the right chunk first. Hybrid costs nothing in quality and should
+  pay off once questions are phrased the way users write them.
+- **A perfect judge score needs a human check.** The judge is the same model that answered. A
+  manual spot check of four answers (q05, q09, q17, q19) found them consistent with the sources.
+
 ## Tests
 
 ```bash
@@ -121,8 +151,7 @@ them on every push.
 ## Limitations and next steps
 
 - The golden set is small and was written by the same author as the documents, so questions
-  share a lot of vocabulary with the answers. That flatters BM25; real users' wording would
-  favour embeddings more.
+  share a lot of vocabulary with the answers, and the first run saturated it (see Results).
 - The judge is the same model that wrote the answers, so it may be lenient with its own
   mistakes. A stronger judge model, or human spot checks, would be more reliable.
 - Not yet done: a reranker, a switch between Ollama and hosted APIs (Anthropic, Azure OpenAI)
