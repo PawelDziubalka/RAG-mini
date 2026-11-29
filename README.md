@@ -57,10 +57,11 @@ top-k chunks as numbered sources [1]..[k] ─► LLM ─► answer ─► citati
    ollama pull nomic-embed-text
    ollama pull qwen3.5:9b        # or any chat model you have; set RAG_LLM to use it
    ```
-2. Install the Python dependencies (Python 3.11+):
+2. Install the Python dependencies (Python 3.13 or newer; CI tests 3.13, 3.14 and 3.15):
    ```bash
-   python -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\activate
-   pip install -r requirements.txt
+   python3.15 -m venv .venv && source .venv/bin/activate   # Windows: py -3.15 -m venv .venv; .venv\Scripts\activate
+   python -m pip install --upgrade pip
+   python -m pip install -r requirements.txt
    ```
 3. Ask a question:
    ```bash
