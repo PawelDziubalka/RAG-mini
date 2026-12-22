@@ -28,6 +28,8 @@ def test_golden_set_is_consistent_with_corpus():
             assert q["reference"], q["id"]
         else:
             assert not q["sources"], q["id"]
+        assert q["kind"] in ({"direct", "paraphrase", "multi"} if q["answerable"] else {"unanswerable", "near_miss"})
+        assert q["kind"] != "multi" or len(q["sources"]) >= 2, q["id"]
 
 
 def test_retrieval_metrics_on_toy_data():
