@@ -9,6 +9,13 @@ Answers (needs the chat model):
   answerable questions:   answered (not refused), citations verified,
                           faithful and correct according to an LLM judge
   unanswerable questions: correctly refused
+
+Every question has a kind, so results can be compared per kind:
+  direct        reuses the words of the documents
+  paraphrase    describes the problem the way a user would, without the documents' terms
+  multi         needs facts from two documents
+  unanswerable  a topic the documents don't cover
+  near_miss     unanswerable, but the documents contain something very similar
 """
 from __future__ import annotations
 
@@ -26,6 +33,11 @@ JUDGE_PROMPT = """You grade answers of a retrieval-augmented assistant. Reply wi
 {"faithful": true|false, "correct": true|false, "reason": "<one sentence>"}
 faithful: every factual claim in the ANSWER is supported by the SOURCES (citation numbers refer to them).
 correct: the ANSWER agrees with the REFERENCE answer on the key facts (it may add supported details)."""
+
+
+JUDGE_SCHEMA = {"type": "object", "required": ["faithful", "correct", "reason"],
+                "properties": {"faithful": {"type": "boolean"}, "correct": {"type": "boolean"},
+                               "reason": {"type": "string"}}}
 
 
 def load_questions(path: pathlib.Path = QUESTIONS) -> list[dict]:
@@ -49,10 +61,18 @@ def retrieval_metrics(retriever: Retriever, questions: list[dict], mode: Mode,
     return {name: total / len(qs) for name, total in sums.items()}
 
 
+def by_kind(items: list[dict]) -> dict[str, list[dict]]:
+    """Group questions or records by kind, in the order the kinds first appear."""
+    groups: dict[str, list[dict]] = {}
+    for item in items:
+        groups.setdefault(item["kind"], []).append(item)
+    return groups
+
+
 def judge(question: dict, ans: Answer, chat: Callable[..., str] = llm.chat) -> dict:
     user = (f"QUESTION: {question['question']}\n\nREFERENCE: {question['reference']}\n\n"
             f"ANSWER: {ans.text}\n\nSOURCES:\n\n{format_sources(ans.hits)}")
-    raw = chat(JUDGE_PROMPT, user, json_mode=True)
+    raw = chat(JUDGE_PROMPT, user, schema=JUDGE_SCHEMA)
     try:
         verdict = json.loads(raw)
         return {"faithful": bool(verdict.get("faithful")), "correct": bool(verdict.get("correct")),

@@ -18,12 +18,13 @@ EMBED_MODEL = os.environ.get("RAG_EMBED", "nomic-embed-text")
 _THINK = os.environ.get("RAG_THINK")
 
 
-def chat(system: str, user: str, json_mode: bool = False, model: str | None = None) -> str:
+def chat(system: str, user: str, schema: dict | None = None, model: str | None = None) -> str:
+    """One chat call. With ``schema`` (a JSON Schema) Ollama only lets the model produce matching JSON."""
     import ollama  # imported here so tests run without the client installed
 
     kwargs = {"options": {"temperature": 0}}
-    if json_mode:
-        kwargs["format"] = "json"
+    if schema:
+        kwargs["format"] = schema
     if _THINK in ("0", "1"):
         kwargs["think"] = _THINK == "1"
     r = ollama.chat(model=model or LLM_MODEL,

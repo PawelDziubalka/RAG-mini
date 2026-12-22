@@ -3,6 +3,8 @@
 BM25 scores and cosine similarities are on different scales, so adding them
 needs tuning. RRF uses only the rank in each list: score = sum(1 / (60 + rank)).
 A chunk ranked high by either method rises to the top, with no weights to tune.
+
+Mode "rerank" takes the best hybrid results and lets a reranker put them in order.
 """
 from __future__ import annotations
 
@@ -14,14 +16,19 @@ import numpy as np
 from .bm25 import BM25
 from .chunking import Chunk
 
-Mode = Literal["bm25", "vector", "hybrid"]
+Mode = Literal["bm25", "vector", "hybrid", "rerank"]
 RRF_K = 60          # constant from the original RRF paper (Cormack et al., 2009)
 CANDIDATES = 20     # how deep each ranking goes before fusion
+RERANK_DEPTH = 12   # how many hybrid results the reranker reads
 
 
 class Embedder(Protocol):
     def embed_documents(self, texts: list[str]) -> np.ndarray: ...
     def embed_query(self, text: str) -> np.ndarray: ...
+
+
+class Reranker(Protocol):
+    def order(self, query: str, texts: list[str]) -> list[int]: ...
 
 
 @dataclass
@@ -42,10 +49,11 @@ def rrf(rankings: list[list[int]], k: int = RRF_K) -> dict[int, float]:
 
 
 class Retriever:
-    def __init__(self, chunks: list[Chunk], embedder: Embedder | None):
+    def __init__(self, chunks: list[Chunk], embedder: Embedder | None, reranker: Reranker | None = None):
         self.chunks = chunks
         self.bm25 = BM25([c.text for c in chunks])
         self.embedder = embedder
+        self.reranker = reranker
         self.vectors = embedder.embed_documents([c.text for c in chunks]) if embedder else None
 
     def _bm25_ranking(self, query: str) -> list[int]:
@@ -59,6 +67,8 @@ class Retriever:
         return [int(i) for i in np.argsort(-s, kind="stable")[:CANDIDATES]]
 
     def search(self, query: str, k: int = 5, mode: Mode = "hybrid") -> list[Hit]:
+        if mode == "rerank":
+            return self._reranked(query, k)
         lexical = self._bm25_ranking(query) if mode in ("bm25", "hybrid") else []
         semantic = self._vector_ranking(query) if mode in ("vector", "hybrid") else []
         lex_rank = {idx: r for r, idx in enumerate(lexical, start=1)}
@@ -66,3 +76,9 @@ class Retriever:
         fused = rrf([r for r in (lexical, semantic) if r])
         best = sorted(fused, key=lambda i: (-fused[i], i))[:k]
         return [Hit(self.chunks[i], fused[i], lex_rank.get(i), sem_rank.get(i)) for i in best]
+
+    def _reranked(self, query: str, k: int) -> list[Hit]:
+        if self.reranker is None:
+            raise ValueError("rerank search needs a reranker")
+        hits = self.search(query, k=max(k, RERANK_DEPTH), mode="hybrid")
+        return [hits[i] for i in self.reranker.order(query, [h.chunk.text for h in hits])][:k]

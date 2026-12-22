@@ -3,22 +3,29 @@
   python ask.py "How long do we keep daily backups?"
   python ask.py --mode bm25 --k 3 "What fixed INC-1003?"
   python ask.py --retrieve-only "VPN tunnel down"       # no chat model needed
+  python ask.py --corrective "A factory has gone dark on our screens. How long before we lose data?"
 """
 import argparse
 
-from rag import answer, build_retriever
+from rag import Answer, answer, build_retriever, corrective_answer
 
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("question", nargs="+")
     ap.add_argument("--k", type=int, default=5, help="number of chunks given to the model")
-    ap.add_argument("--mode", choices=["hybrid", "bm25", "vector"], default="hybrid")
+    ap.add_argument("--mode", choices=["hybrid", "bm25", "vector", "rerank"], default="hybrid",
+                    help="rerank = hybrid results put in order by the chat model")
     ap.add_argument("--retrieve-only", action="store_true", help="show retrieved chunks, skip the answer")
+    ap.add_argument("--corrective", action="store_true",
+                    help="check the sources first; rewrite the query and search again if something is missing")
     a = ap.parse_args()
     q = " ".join(a.question)
 
     retriever = build_retriever()
+    if a.corrective and not a.retrieve_only:
+        print_answer(corrective_answer(q, retriever, k=a.k, mode=a.mode, on_step=print_step))
+        return
     hits = retriever.search(q, k=a.k, mode=a.mode)
     print(f"Retrieved ({a.mode}, {len(retriever.chunks)} chunks indexed):")
     for n, h in enumerate(hits, start=1):
@@ -26,7 +33,24 @@ def main() -> None:
     if a.retrieve_only:
         return
 
-    ans = answer(q, retriever, k=a.k, mode=a.mode)
+    print_answer(answer(q, retriever, k=a.k, mode=a.mode))
+
+
+def print_step(node: str, change: dict) -> None:
+    """Show what one node of the corrective workflow did."""
+    if node == "retrieve":
+        print(f"retrieve  {change['queries'][-1]!r}")
+        for n, h in enumerate(change["hits"], start=1):
+            print(f"            [{n}] {h.chunk.id}")
+    elif node == "grade":
+        print("grade     " + ("enough" if change["sufficient"] else f"not enough, missing: {change['missing'] or '-'}"))
+        for quote in change["evidence"]:
+            print(f"            quote: {quote}")
+    elif node != "rewrite":        # the new query is printed by the next retrieve
+        print(node)
+
+
+def print_answer(ans: Answer) -> None:
     print(f"\n{ans.text}\n")
     if ans.refused:
         print("Status: refused (the sources do not answer the question)")

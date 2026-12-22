@@ -41,6 +41,7 @@ class Answer:
     cited: list[int] = field(default_factory=list)          # valid source numbers, in order of first use
     invalid_citations: list[int] = field(default_factory=list)
     uncited_sentences: list[str] = field(default_factory=list)
+    queries: list[str] = field(default_factory=list)        # searches made; more than one if a query was rewritten
 
     @property
     def verified(self) -> bool:
@@ -79,10 +80,15 @@ def check_citations(text: str, n_sources: int) -> tuple[list[int], list[int], li
 
 
 def answer(question: str, retriever: Retriever, k: int = 5, mode: Mode = "hybrid",
-           chat: Callable[[str, str], str] = llm.chat) -> Answer:
+           chat: Callable[..., str] = llm.chat) -> Answer:
     hits = retriever.search(question, k=k, mode=mode)
-    if not hits:
-        return Answer(question, REFUSAL, hits, refused=True)
+    ans = generate(question, hits, chat) if hits else Answer(question, REFUSAL, hits, refused=True)
+    ans.queries = [question]
+    return ans
+
+
+def generate(question: str, hits: list[Hit], chat: Callable[..., str] = llm.chat) -> Answer:
+    """Write an answer from the given chunks and check its citations."""
     text = chat(SYSTEM_PROMPT, f"Question: {question}\n\nSources:\n\n{format_sources(hits)}")
     refused = is_refusal(text)
     valid, invalid, uncited = check_citations(text, len(hits))
