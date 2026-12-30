@@ -67,7 +67,8 @@ def main() -> None:
     ap.add_argument("--rerank", action="store_true", help="also measure retrieval with the reranker")
     ap.add_argument("--answers", action="store_true", help="also generate and judge answers")
     ap.add_argument("--pipelines", nargs="+", choices=list(PIPELINES), default=list(PIPELINES))
-    ap.add_argument("--mode", choices=["bm25", "vector", "hybrid", "rerank"], default="hybrid", help="search for answers")
+    ap.add_argument("--mode", choices=["bm25", "vector", "hybrid", "rerank"], default="rerank",
+                    help="search for answers (default: rerank, the same as ask.py)")
     ap.add_argument("--k", type=int, default=5)
     ap.add_argument("--kinds", nargs="+", help="only these kinds of questions")
     a = ap.parse_args()
