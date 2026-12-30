@@ -20,7 +20,7 @@ data/runbooks/*.md ──► heading-aware chunks ─┐
 data/tickets/*.jsonl ─► one chunk per ticket ─┤
                                              ├─► BM25 index ───────┐
                                              └─► embeddings (cache) ┤
-question ──────────────────────────────────────────────────────────►├─► RRF fusion ─► top-k chunks
+question ──────────────────────────────────────────────────────────►├─► RRF fusion ─► reranking ─► top-k chunks
                                                                     │
 top-k chunks as numbered sources [1]..[k] ─► LLM ─► answer ─► citation check ─► verified / unverified
 ```
@@ -62,9 +62,11 @@ graph LR
 - **Reciprocal Rank Fusion** merges the two rankings using ranks only
   (`score = Σ 1 / (60 + rank)`), so BM25 scores and cosine similarities never need to be put on
   a common scale or weighted.
-- **Optional reranking** (`--mode rerank`). The chat model reads the question together with the 12 best
+- **Reranking, on by default for answers.** The chat model reads the question together with the 12 best
   hybrid results and puts them in order. An unusable reply leaves the hybrid order unchanged. It
-  needs no extra model or library, at the cost of one more model call per search.
+  needs no extra model or library, at the cost of one more model call per search, about 0.3 s. It is the
+  default because it raised MRR from 0.90 to 0.98 (see Results). `--mode hybrid` turns it off, and
+  `--retrieve-only` uses hybrid search, so that it works without a chat model.
 - **Task prefixes for nomic-embed-text** (`search_document:` / `search_query:`), which the model
   was trained with. Embeddings are cached in `.cache/` by content hash, so only changed chunks
   are embedded again.
@@ -121,7 +123,8 @@ contain the answer and a reference answer, and 12 that the documents do not answ
 python eval/run_eval.py                      # retrieval only: needs just the embedding model
 python eval/run_eval.py --rerank             # also the reranker
 python eval/run_eval.py --answers            # plus answers and an LLM judge, basic vs corrective
-python eval/run_eval.py --answers --pipelines corrective --mode rerank --kinds multi near_miss
+python eval/run_eval.py --answers --mode hybrid      # the same without reranking
+python eval/run_eval.py --answers --pipelines corrective --kinds multi near_miss
 ```
 
 Retrieval is measured on the answerable questions, for each mode and each kind:
@@ -174,11 +177,15 @@ What these numbers say:
 - **The first golden set hid the differences.** On the 22 direct questions every mode is at or near 1.0.
   The paraphrased questions separate them: BM25 finds little when no words are shared, and it even pulls
   hybrid below plain vector search on MRR.
-- **Reranking is the clearest gain**, for about 0.3 s per question.
+- **Reranking is the clearest gain**, for about 0.3 s per question, so it is the default. The gain is in the
+  order of the sources. In final answers it is small: one more correct answer out of 36 for the basic
+  pipeline and none in total for the corrective one.
 - **The corrective workflow trades answers for safety.** It never answered an unanswerable question, but
   it refused three answerable ones, for example because it would not accept "nothing works for anybody"
   as "service down for all users". The single near_miss that the basic pipeline "answered" was in fact a
   refusal in its own words. So on this set the workflow is not a clear win, and it stays optional.
+  It pays off where a wrong answer is worse than no answer. The goal is a version that does neither: no
+  answers without sources, and no refusals when the sources are there.
 - **The judge is too lenient.** Reading the multi answers by hand gives 5 of 6 in each configuration
   checked (basic and corrective with hybrid, basic with rerank), not 6 of 6. With hybrid search the answer to q37 leaves out
   the 30-minute response time, because that document was not retrieved. With reranking q40 says 12 replicas
